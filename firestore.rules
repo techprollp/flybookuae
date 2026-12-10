@@ -1,0 +1,605 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isOptNonNegNum(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'craftsnap2026@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/appUsers/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/appUsers/$(request.auth.uid)) &&
+        staffData().isActive == true;
+    }
+
+    function hasPerm(page, action) {
+      return isAdmin() || (
+        isActiveStaff() &&
+        staffData().permissions is map &&
+        page in staffData().permissions &&
+        staffData().permissions[page] is map &&
+        action in staffData().permissions[page] &&
+        staffData().permissions[page][action] == true
+      );
+    }
+
+    function isDayOpen(dateStr) {
+      return isValidDateStr(dateStr) &&
+        exists(/databases/$(database)/documents/dayStatuses/$(dateStr)) &&
+        get(/databases/$(database)/documents/dayStatuses/$(dateStr)).data.status == 'open';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAppUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'isAdmin', 'isActive', 'permissions', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'isAdmin', 'isActive', 'permissions', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.isAdmin is bool &&
+        data.isActive is bool &&
+        data.permissions is map &&
+        data.permissions.size() <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSecuritySettings(data) {
+      return data.keys().hasAll(['dualMirrorEnabled', 'dualMirrorLabel', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['dayControlSalt', 'dayControlHash', 'dualMirrorEnabled', 'dualMirrorLabel', 'lastBackupAt', 'updatedBy', 'updatedAt']) &&
+        data.dualMirrorEnabled is bool &&
+        data.dualMirrorLabel is string && data.dualMirrorLabel.size() <= 100 &&
+        isOptStr(data, 'dayControlSalt', 128) &&
+        isOptStr(data, 'dayControlHash', 256) &&
+        isOptStr(data, 'lastBackupAt', 60) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['name', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'isActive', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.isActive is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['name', 'phone', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 190 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDayStatus(data) {
+      return data.keys().hasAll(['date', 'status', 'openedBy', 'openedByName', 'openedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['date', 'status', 'openedBy', 'openedByName', 'openedAt', 'closedBy', 'closedByName', 'closedAt', 'notes', 'updatedAt']) &&
+        isValidDateStr(data.date) &&
+        data.status in ['open', 'closed'] &&
+        data.openedBy is string && data.openedBy.size() >= 1 && data.openedBy.size() <= 128 &&
+        data.openedByName is string && data.openedByName.size() >= 1 && data.openedByName.size() <= 120 &&
+        data.openedAt is timestamp &&
+        isOptStr(data, 'closedBy', 128) &&
+        isOptStr(data, 'closedByName', 120) &&
+        (!('closedAt' in data) || data.closedAt is timestamp) &&
+        isOptStr(data, 'notes', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDayCourier(data) {
+      return data.keys().hasAll(['date', 'invoiceAmount', 'ncndCourierCharge', 'courierCharge', 'shortExcess', 'invCashRcvd', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['date', 'invoiceAmount', 'ncndCourierCharge', 'courierCharge', 'shortExcess', 'invCashRcvd', 'notes', 'updatedBy', 'updatedAt']) &&
+        isValidDateStr(data.date) &&
+        data.invoiceAmount is number &&
+        data.ncndCourierCharge is number &&
+        data.courierCharge is number &&
+        data.shortExcess is number &&
+        data.invCashRcvd is number &&
+        isOptStr(data, 'notes', 500) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['billName', 'memberName', 'branch', 'amount', 'transactionType', 'transactionDate', 'transactionTime', 'notes', 'isDeleted', 'isTicked', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['billName', 'memberName', 'branch', 'amount', 'invoiceAmount', 'courierCharge', 'transactionType', 'transactionDate', 'transactionTime', 'notes', 'isDeleted', 'isTicked', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.billName is string && data.billName.size() >= 1 && data.billName.size() <= 190 &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 190 &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 100 &&
+        data.amount is number && data.amount >= 0 &&
+        isOptNonNegNum(data, 'invoiceAmount') &&
+        isOptNonNegNum(data, 'courierCharge') &&
+        data.transactionType in ['debit', 'credit'] &&
+        isValidDateStr(data.transactionDate) &&
+        data.transactionTime is string && data.transactionTime.size() >= 1 && data.transactionTime.size() <= 20 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.isDeleted is bool &&
+        data.isTicked is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberCoin(data) {
+      return data.keys().hasAll(['memberName', 'branch', 'coins', 'coinDate', 'notes', 'isDeleted', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['memberName', 'branch', 'coins', 'todayPayment', 'oldPayment', 'totalPayment', 'coinBalance', 'coinDate', 'notes', 'isDeleted', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 190 &&
+        data.branch is string && data.branch.size() <= 100 &&
+        data.coins is number &&
+        isOptNum(data, 'todayPayment') &&
+        isOptNum(data, 'oldPayment') &&
+        isOptNum(data, 'totalPayment') &&
+        isOptNum(data, 'coinBalance') &&
+        isValidDateStr(data.coinDate) &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.isDeleted is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyNote(data) {
+      return data.keys().hasAll(['noteDate', 'title', 'content', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['noteDate', 'title', 'content', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidDateStr(data.noteDate) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 255 &&
+        data.content is string && data.content.size() <= 4000 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyRemainder(data) {
+      return data.keys().hasAll(['remainderDate', 'memberName', 'coins', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['remainderDate', 'memberName', 'coins', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidDateStr(data.remainderDate) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 190 &&
+        data.coins is number &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyDenomination(data) {
+      return data.keys().hasAll(['denomDate', 'n500', 'n200', 'n100', 'n50', 'n20', 'n10', 'n5', 'coinsLoose', 'totalAmount', 'notes', 'updatedBy', 'updatedByName', 'updatedAt']) &&
+        data.keys().hasOnly(['denomDate', 'title', 'n1000', 'n2000', 'n500', 'n200', 'n100', 'n50', 'n20', 'n10', 'n5', 'n2', 'n1', 'c1', 'c050', 'c025', 'c010', 'c005', 'coinsLoose', 'totalAmount', 'notes', 'updatedBy', 'updatedByName', 'updatedAt']) &&
+        isValidDateStr(data.denomDate) &&
+        isOptStr(data, 'title', 120) &&
+        isOptNonNegNum(data, 'n1000') &&
+        isOptNonNegNum(data, 'n2000') &&
+        data.n500 is number && data.n500 >= 0 &&
+        data.n200 is number && data.n200 >= 0 &&
+        data.n100 is number && data.n100 >= 0 &&
+        data.n50 is number && data.n50 >= 0 &&
+        data.n20 is number && data.n20 >= 0 &&
+        data.n10 is number && data.n10 >= 0 &&
+        data.n5 is number && data.n5 >= 0 &&
+        isOptNonNegNum(data, 'n2') &&
+        isOptNonNegNum(data, 'n1') &&
+        isOptNonNegNum(data, 'c1') &&
+        isOptNonNegNum(data, 'c050') &&
+        isOptNonNegNum(data, 'c025') &&
+        isOptNonNegNum(data, 'c010') &&
+        isOptNonNegNum(data, 'c005') &&
+        data.coinsLoose is number && data.coinsLoose >= 0 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFlyncndEntry(data) {
+      return data.keys().hasAll(['entryDate', 'awbRef', 'partyName', 'branch', 'amount', 'courierCharge', 'status', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['entryDate', 'awbRef', 'partyName', 'branch', 'amount', 'courierCharge', 'status', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidDateStr(data.entryDate) &&
+        data.awbRef is string && data.awbRef.size() >= 1 && data.awbRef.size() <= 120 &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 190 &&
+        data.branch is string && data.branch.size() <= 100 &&
+        data.amount is number && data.amount >= 0 &&
+        data.courierCharge is number && data.courierCharge >= 0 &&
+        data.status in ['pending', 'cleared', 'settled'] &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAbou10kEntry(data) {
+      return data.keys().hasAll(['entryDate', 'partyName', 'branch', 'amount', 'paymentMode', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['entryDate', 'memberName', 'pvNo', 'customerName', 'partyName', 'branch', 'amount', 'paymentMode', 'notes', 'createdBy', 'createdByName', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidDateStr(data.entryDate) &&
+        isOptStr(data, 'memberName', 190) &&
+        isOptStr(data, 'pvNo', 120) &&
+        isOptStr(data, 'customerName', 190) &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 190 &&
+        data.branch is string && data.branch.size() <= 100 &&
+        data.amount is number && data.amount >= 0 &&
+        data.paymentMode is string && data.paymentMode.size() <= 60 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDualMirrorSnapshot(data) {
+      return data.keys().hasAll(['label', 'recordCount', 'createdBy', 'createdByName', 'createdAt']) &&
+        data.keys().hasOnly(['label', 'recordCount', 'createdBy', 'createdByName', 'createdAt']) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.recordCount is number && data.recordCount >= 0 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. App Users (PII: email)
+    match /appUsers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isValidAppUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && userId == request.auth.uid) ||
+          (userId == request.auth.uid && incoming().isAdmin == false && incoming().isActive == false && incoming().permissions.size() == 0)
+        );
+      allow update: if isValidId(userId) && isVerified() && isValidAppUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'isAdmin', 'isActive', 'permissions', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // 2. Admins Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // 3. Settings (Admin-only passcode hash & dual mirror config)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && isAdmin() && isValidSecuritySettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() && isValidSecuritySettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dayControlSalt', 'dayControlHash', 'dualMirrorEnabled', 'dualMirrorLabel', 'lastBackupAt', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 4. Branches
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && (isActiveStaff() || isAdmin());
+      allow list: if isActiveStaff() || isAdmin();
+      allow create: if isValidId(branchId) && hasPerm('users', 'edit') && isValidBranch(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && hasPerm('users', 'edit') && isValidBranch(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(branchId) && hasPerm('users', 'delete');
+    }
+
+    // 5. Members (PII: phone)
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (hasPerm('members', 'view') || hasPerm('bills', 'view') || hasPerm('coins', 'view') || hasPerm('notes', 'view') || hasPerm('abou10k', 'view') || hasPerm('flyncnd', 'view'));
+      allow list: if hasPerm('members', 'view') || hasPerm('bills', 'view') || hasPerm('coins', 'view') || hasPerm('notes', 'view') || hasPerm('abou10k', 'view') || hasPerm('flyncnd', 'view');
+      allow create: if isValidId(memberId) && hasPerm('members', 'edit') && isValidMember(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId) && hasPerm('members', 'edit') && isValidMember(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'notes', 'updatedAt']);
+      allow delete: if isValidId(memberId) && hasPerm('members', 'delete');
+    }
+
+    // 6. Day Statuses (Admin-gated close, re-open, and SQL backup import)
+    match /dayStatuses/{dateId} {
+      allow get: if isValidId(dateId) && (isActiveStaff() || isAdmin());
+      allow list: if isActiveStaff() || isAdmin();
+      allow create: if isValidId(dateId) && isValidDayStatus(incoming()) &&
+        incoming().date == dateId &&
+        incoming().openedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasPerm('dayopen', 'edit') && incoming().status == 'open' && incoming().openedBy == request.auth.uid) ||
+          (isAdmin() && incoming().openedBy == request.auth.uid)
+        );
+      allow update: if isValidId(dateId) && isAdmin() && isValidDayStatus(incoming()) &&
+        incoming().date == existing().date &&
+        incoming().openedAt == existing().openedAt &&
+        incoming().openedBy == existing().openedBy &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().status == 'closed' && incoming().closedBy == request.auth.uid && incoming().closedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedBy', 'closedByName', 'closedAt', 'notes', 'updatedAt'])) ||
+          (incoming().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 7. Day Courier / Amount Calculations
+    match /dayCouriers/{dateId} {
+      allow get: if isValidId(dateId) && (hasPerm('bills', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('bills', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(dateId) && isValidDayCourier(incoming()) &&
+        incoming().date == dateId &&
+        ((hasPerm('bills', 'edit') && isDayOpen(dateId)) || isAdmin()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(dateId) && isValidDayCourier(incoming()) &&
+        incoming().date == existing().date &&
+        ((hasPerm('bills', 'edit') && isDayOpen(dateId)) || isAdmin()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['invoiceAmount', 'ncndCourierCharge', 'courierCharge', 'shortExcess', 'invCashRcvd', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(dateId) && hasPerm('bills', 'delete') && isDayOpen(dateId);
+    }
+
+    // 8. Transactions (Daily Bills)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (hasPerm('bills', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('bills', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(txId) && isValidTransaction(incoming()) &&
+        ((hasPerm('bills', 'edit') && isDayOpen(incoming().transactionDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) && isValidTransaction(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().transactionDate == existing().transactionDate &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasPerm('bills', 'edit') && isDayOpen(existing().transactionDate) && incoming().diff(existing()).affectedKeys().hasOnly(['isTicked', 'updatedBy', 'updatedAt'])) ||
+          (hasPerm('bills', 'edit') && isDayOpen(existing().transactionDate) && incoming().diff(existing()).affectedKeys().hasOnly(['billName', 'memberName', 'branch', 'amount', 'invoiceAmount', 'courierCharge', 'transactionType', 'transactionTime', 'notes', 'isTicked', 'updatedBy', 'updatedAt'])) ||
+          (hasPerm('bills', 'delete') && isDayOpen(existing().transactionDate) && incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'updatedBy', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(txId) && hasPerm('bills', 'delete') && isDayOpen(existing().transactionDate);
+    }
+
+    // 9. Member Coins
+    match /memberCoins/{coinId} {
+      allow get: if isValidId(coinId) && (hasPerm('coins', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('coins', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(coinId) && isValidMemberCoin(incoming()) &&
+        ((hasPerm('coins', 'edit') && isDayOpen(incoming().coinDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(coinId) && isValidMemberCoin(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().coinDate == existing().coinDate &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasPerm('coins', 'edit') && isDayOpen(existing().coinDate) && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'branch', 'coins', 'todayPayment', 'oldPayment', 'totalPayment', 'coinBalance', 'notes', 'updatedBy', 'updatedAt'])) ||
+          (hasPerm('coins', 'delete') && isDayOpen(existing().coinDate) && incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'updatedBy', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(coinId) && hasPerm('coins', 'delete') && isDayOpen(existing().coinDate);
+    }
+
+    // 10. Daily Notes
+    match /dailyNotes/{noteId} {
+      allow get: if isValidId(noteId) && (hasPerm('notes', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('notes', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(noteId) && isValidDailyNote(incoming()) &&
+        ((hasPerm('notes', 'edit') && isDayOpen(incoming().noteDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(noteId) && isValidDailyNote(incoming()) &&
+        ((hasPerm('notes', 'edit') && isDayOpen(existing().noteDate)) || isAdmin()) &&
+        incoming().noteDate == existing().noteDate &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(noteId) && hasPerm('notes', 'delete') && isDayOpen(existing().noteDate);
+    }
+
+    // 11. Daily Remainders
+    match /dailyRemainders/{remId} {
+      allow get: if isValidId(remId) && (hasPerm('notes', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('notes', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(remId) && isValidDailyRemainder(incoming()) &&
+        ((hasPerm('notes', 'edit') && isDayOpen(incoming().remainderDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(remId) && isValidDailyRemainder(incoming()) &&
+        ((hasPerm('notes', 'edit') && isDayOpen(existing().remainderDate)) || isAdmin()) &&
+        incoming().remainderDate == existing().remainderDate &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'coins', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(remId) && hasPerm('notes', 'delete') && isDayOpen(existing().remainderDate);
+    }
+
+    // 12. Daily Denomination (multiple sheets per day allowed: Notes + Coins)
+    match /dailyDenominations/{denomId} {
+      allow get: if isValidId(denomId) && (hasPerm('denomination', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('denomination', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(denomId) && isValidDailyDenomination(incoming()) &&
+        ((hasPerm('denomination', 'edit') && isDayOpen(incoming().denomDate)) || isAdmin()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(denomId) && isValidDailyDenomination(incoming()) &&
+        incoming().denomDate == existing().denomDate &&
+        ((hasPerm('denomination', 'edit') && isDayOpen(existing().denomDate)) || isAdmin()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'n1000', 'n2000', 'n500', 'n200', 'n100', 'n50', 'n20', 'n10', 'n5', 'n2', 'n1', 'c1', 'c050', 'c025', 'c010', 'c005', 'coinsLoose', 'totalAmount', 'notes', 'updatedBy', 'updatedByName', 'updatedAt']);
+      allow delete: if isValidId(denomId) && hasPerm('denomination', 'delete') && isDayOpen(existing().denomDate);
+    }
+
+    // 13. FLYNCND Entries
+    match /flyncndEntries/{entryId} {
+      allow get: if isValidId(entryId) && (hasPerm('flyncnd', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('flyncnd', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(entryId) && isValidFlyncndEntry(incoming()) &&
+        ((hasPerm('flyncnd', 'edit') && isDayOpen(incoming().entryDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isValidFlyncndEntry(incoming()) &&
+        ((hasPerm('flyncnd', 'edit') && isDayOpen(existing().entryDate)) || isAdmin()) &&
+        incoming().entryDate == existing().entryDate &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['awbRef', 'partyName', 'branch', 'amount', 'courierCharge', 'status', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(entryId) && hasPerm('flyncnd', 'delete') && isDayOpen(existing().entryDate);
+    }
+
+    // 14. ABOVE 10K Entries
+    match /abou10kEntries/{entryId} {
+      allow get: if isValidId(entryId) && (hasPerm('abou10k', 'view') || hasPerm('reports', 'view'));
+      allow list: if hasPerm('abou10k', 'view') || hasPerm('reports', 'view');
+      allow create: if isValidId(entryId) && isValidAbou10kEntry(incoming()) &&
+        ((hasPerm('abou10k', 'edit') && isDayOpen(incoming().entryDate)) || isAdmin()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isValidAbou10kEntry(incoming()) &&
+        ((hasPerm('abou10k', 'edit') && isDayOpen(existing().entryDate)) || isAdmin()) &&
+        incoming().entryDate == existing().entryDate &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'pvNo', 'customerName', 'partyName', 'branch', 'amount', 'paymentMode', 'notes', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(entryId) && hasPerm('abou10k', 'delete') && isDayOpen(existing().entryDate);
+    }
+
+    // 15. Dual Mirror / Backup Snapshots
+    match /dualMirror/{snapshotId} {
+      allow get: if isValidId(snapshotId) && hasPerm('backup', 'view');
+      allow list: if hasPerm('backup', 'view');
+      allow create: if isValidId(snapshotId) && hasPerm('backup', 'edit') && isValidDualMirrorSnapshot(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(snapshotId) && hasPerm('backup', 'delete');
+    }
+  }
+}

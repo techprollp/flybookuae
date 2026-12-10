@@ -1,0 +1,340 @@
+{
+  "entities": {
+    "AppUser": {
+      "title": "AppUser",
+      "description": "Authenticated staff or admin user with page-level RBAC permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isAdmin": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "permissions": { "type": "object", "description": "Map of APP_PAGES keys to { view, edit, delete } booleans." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "isAdmin", "isActive", "permissions", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin UID registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "SecuritySettings": {
+      "title": "SecuritySettings",
+      "description": "Admin-only configuration for day-control passcode hash and dual-mirror backup preferences.",
+      "type": "object",
+      "properties": {
+        "dayControlSalt": { "type": "string", "maxLength": 128 },
+        "dayControlHash": { "type": "string", "maxLength": 256 },
+        "dualMirrorEnabled": { "type": "boolean" },
+        "dualMirrorLabel": { "type": "string", "maxLength": 100 },
+        "lastBackupAt": { "type": "string", "maxLength": 60 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Operational branch master record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Directory member record with contact phone and notes.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DayStatus": {
+      "title": "DayStatus",
+      "description": "Working date open/closed state machine record keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openedBy": { "type": "string", "maxLength": 128 },
+        "openedByName": { "type": "string", "maxLength": 120 },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "closedBy": { "type": "string", "maxLength": 128 },
+        "closedByName": { "type": "string", "maxLength": 120 },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "status", "openedBy", "openedByName", "openedAt", "updatedAt"]
+    },
+    "DayCourier": {
+      "title": "DayCourier",
+      "description": "Day-level Amount Calculations formula row keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "invoiceAmount": { "type": "number" },
+        "ncndCourierCharge": { "type": "number" },
+        "courierCharge": { "type": "number" },
+        "shortExcess": { "type": "number" },
+        "invCashRcvd": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "invoiceAmount", "ncndCourierCharge", "courierCharge", "shortExcess", "invCashRcvd", "updatedBy", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Daily bill entry with debit/credit type, tick mark, invoice/courier metadata, and soft delete.",
+      "type": "object",
+      "properties": {
+        "billName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amount": { "type": "number" },
+        "invoiceAmount": { "type": "number" },
+        "courierCharge": { "type": "number" },
+        "transactionType": { "type": "string", "enum": ["debit", "credit"] },
+        "transactionDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "transactionTime": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isDeleted": { "type": "boolean" },
+        "isTicked": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["billName", "memberName", "branch", "amount", "transactionType", "transactionDate", "transactionTime", "isDeleted", "isTicked", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "MemberCoin": {
+      "title": "MemberCoin",
+      "description": "Daily member coin payments and running coin balance.",
+      "type": "object",
+      "properties": {
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "branch": { "type": "string", "maxLength": 100 },
+        "coins": { "type": "number" },
+        "todayPayment": { "type": "number" },
+        "oldPayment": { "type": "number" },
+        "totalPayment": { "type": "number" },
+        "coinBalance": { "type": "number" },
+        "coinDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "isDeleted": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberName", "branch", "coins", "coinDate", "isDeleted", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DailyNote": {
+      "title": "DailyNote",
+      "description": "Free-form multi-line daily operational note.",
+      "type": "object",
+      "properties": {
+        "noteDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "content": { "type": "string", "maxLength": 4000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noteDate", "title", "content", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DailyRemainder": {
+      "title": "DailyRemainder",
+      "description": "Per-member signed coin remainder movement used to compute running balances.",
+      "type": "object",
+      "properties": {
+        "remainderDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "coins": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["remainderDate", "memberName", "coins", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DailyDenomination": {
+      "title": "DailyDenomination",
+      "description": "Daily UAE AED currency note and coin breakdown sheet.",
+      "type": "object",
+      "properties": {
+        "denomDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "title": { "type": "string", "maxLength": 120 },
+        "n1000": { "type": "number" },
+        "n2000": { "type": "number" },
+        "n500": { "type": "number" },
+        "n200": { "type": "number" },
+        "n100": { "type": "number" },
+        "n50": { "type": "number" },
+        "n20": { "type": "number" },
+        "n10": { "type": "number" },
+        "n5": { "type": "number" },
+        "n2": { "type": "number" },
+        "n1": { "type": "number" },
+        "c1": { "type": "number" },
+        "c050": { "type": "number" },
+        "c025": { "type": "number" },
+        "c010": { "type": "number" },
+        "c005": { "type": "number" },
+        "coinsLoose": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["denomDate", "n500", "n200", "n100", "n50", "n20", "n10", "n5", "coinsLoose", "totalAmount", "updatedBy", "updatedAt"]
+    },
+    "FlyncndEntry": {
+      "title": "FlyncndEntry",
+      "description": "FLYNCND / AWB operational entry.",
+      "type": "object",
+      "properties": {
+        "entryDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "awbRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "branch": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "courierCharge": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "cleared", "settled"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryDate", "awbRef", "partyName", "branch", "amount", "courierCharge", "status", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Abou10kEntry": {
+      "title": "Abou10kEntry",
+      "description": "ABOVE 10K high-value PV & customer operational entry.",
+      "type": "object",
+      "properties": {
+        "entryDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "memberName": { "type": "string", "maxLength": 190 },
+        "pvNo": { "type": "string", "maxLength": 120 },
+        "customerName": { "type": "string", "maxLength": 190 },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 190 },
+        "branch": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryDate", "partyName", "branch", "amount", "paymentMode", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DualMirrorSnapshot": {
+      "title": "DualMirrorSnapshot",
+      "description": "Secondary mirror/backup snapshot log stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "recordCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "recordCount", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/appUsers/{userId}": {
+      "schema": { "$ref": "#/entities/AppUser" },
+      "description": "Staff user accounts and page-level RBAC permission matrix."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin UID allowlist."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SecuritySettings" },
+      "description": "Admin-only security and dual-mirror settings."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Branch master list."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Member directory."
+    },
+    "/dayStatuses/{dateId}": {
+      "schema": { "$ref": "#/entities/DayStatus" },
+      "description": "Open and closed working dates."
+    },
+    "/dayCouriers/{dateId}": {
+      "schema": { "$ref": "#/entities/DayCourier" },
+      "description": "Amount calculation formula per day."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Daily debit/credit bills with tick and soft-delete flags."
+    },
+    "/memberCoins/{coinId}": {
+      "schema": { "$ref": "#/entities/MemberCoin" },
+      "description": "Daily member coin payments and coin balances."
+    },
+    "/dailyNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/DailyNote" },
+      "description": "Free-form multi-line daily notes."
+    },
+    "/dailyRemainders/{remId}": {
+      "schema": { "$ref": "#/entities/DailyRemainder" },
+      "description": "Per-member coin remainder movements."
+    },
+    "/dailyDenominations/{denomId}": {
+      "schema": { "$ref": "#/entities/DailyDenomination" },
+      "description": "Daily cash denomination sheets (notes & coins)."
+    },
+    "/flyncndEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/FlyncndEntry" },
+      "description": "FLYNCND / AWB operational entries."
+    },
+    "/abou10kEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/Abou10kEntry" },
+      "description": "ABOVE 10K high-value entries."
+    },
+    "/dualMirror/{snapshotId}": {
+      "schema": { "$ref": "#/entities/DualMirrorSnapshot" },
+      "description": "Secondary mirror/backup audit log."
+    }
+  }
+}

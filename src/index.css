@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+:root {
+  --fb-bg: #f4f6fb;
+  --fb-surface: #ffffff;
+  --fb-surface-muted: #f8fafc;
+  --fb-border: #e2e8f0;
+  --fb-text: #0f172a;
+  --fb-text-muted: #475569;
+  --fb-blue: #2563eb;
+  --fb-pink: #db2777;
+  --fb-excel: #7c3f18;
+  --fb-jpeg: #eab308;
+  --fb-load: #0f172a;
+}
+
+@layer base {
+  html {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--fb-text);
+    background-color: var(--fb-bg);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Prevent iOS auto-zoom on form inputs */
+@media (max-width: 768px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+body.menu-open {
+  overflow: hidden;
+}
+
+/* Brand & Export Button Classes from FlyBook Spec */
+.btn-primary-grad {
+  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 55%, #db2777 100%);
+  color: #ffffff;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+.btn-primary-grad:hover:not(:disabled) {
+  opacity: 0.94;
+}
+.btn-primary-grad:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-pdf {
+  background-color: #db2777;
+  color: #ffffff;
+}
+.btn-pdf:hover:not(:disabled) {
+  background-color: #be185d;
+}
+
+.btn-excel {
+  background-color: #7c3f18;
+  color: #ffffff;
+}
+.btn-excel:hover:not(:disabled) {
+  background-color: #5c2d0f;
+}
+
+.btn-jpeg {
+  background-color: #facc15;
+  color: #0f172a;
+}
+.btn-jpeg:hover:not(:disabled) {
+  background-color: #eab308;
+}
+
+.btn-load {
+  background-color: #0f172a;
+  color: #ffffff;
+}
+.btn-load:hover:not(:disabled) {
+  background-color: #1e293b;
+}
+
+/* Dashboard Hero Gradient */
+.hero-gradient {
+  background: linear-gradient(125deg, #1d4ed8 0%, #6d28d9 52%, #db2777 100%);
+}
+
+/* Courier-style Dashboard Tile Interaction:
+   Only the hovered/touched tile fills solid blue, reveals chevron,
+   and sweeps a subtle left-to-right light shimmer */
+.dash-tile {
+  position: relative;
+  overflow: hidden;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+              color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+              transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dash-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.24) 50%, transparent 80%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+.dash-tile:hover,
+.dash-tile.is-press,
+.dash-tile:focus-visible {
+  background-color: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  outline: none;
+}
+
+.dash-tile:hover .tile-muted,
+.dash-tile.is-press .tile-muted,
+.dash-tile:focus-visible .tile-muted {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.dash-tile:hover .tile-icon-box,
+.dash-tile.is-press .tile-icon-box,
+.dash-tile:focus-visible .tile-icon-box {
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.dash-tile .tile-chevron {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 150ms ease, transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dash-tile:hover .tile-chevron,
+.dash-tile.is-press .tile-chevron,
+.dash-tile:focus-visible .tile-chevron {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.dash-tile:hover::after,
+.dash-tile.is-press::after {
+  transform: translateX(110%);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dash-tile:focus-visible {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-tile,
+  .dash-tile .tile-chevron,
+  .dash-tile::after {
+    transition: none !important;
+  }
+  .dash-tile:hover::after,
+  .dash-tile.is-press::after {
+    transform: translateX(-110%);
+  }
+}
+
+/* Safe area padding for notched devices and standalone PWA */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}

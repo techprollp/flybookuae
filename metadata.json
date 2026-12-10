@@ -1,0 +1,8 @@
+{
+  "name": "FlyBook",
+  "description": "Progressive Web App financial and operations day-book for daily bills, coins, notes, remainder balances, cash denomination, multi-branch control, and PDF/Excel/JPEG reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

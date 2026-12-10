@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="fbBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="52%" stop-color="#6D28D9"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <linearGradient id="fbPage" x1="120" y1="112" x2="392" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EFF6FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#fbBg)"/>
+  <rect x="128" y="108" width="256" height="296" rx="28" fill="url(#fbPage)"/>
+  <rect x="164" y="156" width="128" height="22" rx="11" fill="#2563EB"/>
+  <rect x="164" y="206" width="184" height="16" rx="8" fill="#94A3B8" opacity="0.65"/>
+  <rect x="164" y="244" width="154" height="16" rx="8" fill="#94A3B8" opacity="0.65"/>
+  <rect x="164" y="282" width="112" height="16" rx="8" fill="#94A3B8" opacity="0.65"/>
+  <circle cx="336" cy="336" r="46" fill="#16A34A"/>
+  <path d="M316 336L330 350L358 320" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
